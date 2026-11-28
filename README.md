@@ -6,9 +6,20 @@ Spec UI V1 is a dark Pterodactyl theme by Spec Development for game server hosts
 
 Get the Spec UI V1 ZIP from the [latest GitHub release](https://github.com/Specialst2/specdevpaneltheme/releases/latest).
 
-## Requirements
+## Panel compatibility
 
-- An existing [Pterodactyl Panel 1.15.2](https://github.com/pterodactyl/panel/releases/tag/v1.15.2) installation with its shipped frontend.
+| Panel version | Spec UI availability |
+| --- | --- |
+| [1.15.2](https://github.com/pterodactyl/panel/releases/tag/v1.15.2) | Verified with Spec UI V1 |
+| [1.15.1](https://github.com/pterodactyl/panel/releases/tag/v1.15.1) | Verified with Spec UI V1 |
+| [1.15.0](https://github.com/pterodactyl/panel/releases/tag/v1.15.0) | Verified with Spec UI V1 |
+| [1.14.1](https://github.com/pterodactyl/panel/releases/tag/v1.14.1) | Verified with Spec UI V1 |
+
+On the listed Panel 1.x releases, the V1 installer passed install, update, and uninstall checks. Browser tests used each release’s shipped frontend and covered sign-in, the dashboard, and saving and restoring Appearance colors and logos. Console and file manager checks used simulated Wings.
+
+## Requirements for Panel 1.x
+
+- A Panel 1.x release listed above with its shipped frontend.
 - The Panel's PHP CLI with `proc_open` and access to write its application files, routes, views, and public assets.
 - A current browser with support for CSS nesting and `:has()`.
 
