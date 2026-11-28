@@ -3,7 +3,7 @@
 <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <meta name="theme-color" content="#0a0a0a">
+    <meta name="theme-color" content="#0b111a">
     <title>Spec UI · Dashboard Preview</title>
     <link rel="icon" href="./theme/assets/spec-mark.png" type="image/png">
     <link rel="stylesheet" href="./theme/spec-ui.css">
@@ -22,12 +22,11 @@
             stroke-linecap: round;
             stroke-linejoin: round;
         }
-        #app svg[data-icon] { color: #a3a3a3; }
+        #app svg[data-icon] { color: var(--spec-muted); }
         .status-running { background: #4ade80; }
         .status-offline { background: #f87171; }
         .status-starting { background: #facc15; }
         .preview-pagination button { background: transparent; border: 1px solid; }
-        .preview-pagination button[aria-current="page"] { background: #404040; }
     </style>
 </head>
 <body class="spec-preview">

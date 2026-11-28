@@ -1,0 +1,6 @@
+/* Save as branding.css next to spec-ui.php and run the installer. */
+:root {
+    --spec-accent: #86c4ff;
+    --spec-accent-ink: #091521;
+    --spec-radius: 0.875rem;
+}

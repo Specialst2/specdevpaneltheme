@@ -4,9 +4,19 @@ declare(strict_types=1);
 
 const THEME_FILES = [
     'spec-ui.css',
+    'appearance.js',
+    'console.js',
     'assets/spec-mark.png',
     'assets/Inter-Variable.woff2',
     'assets/Inter-OFL.txt',
+];
+
+const PANEL_FILES = [
+    'app/Services/SpecUiAppearance.php' => 'SpecUiAppearance.php',
+    'app/Http/Controllers/Admin/Settings/SpecUiAppearanceController.php' => 'SpecUiAppearanceController.php',
+    'app/Http/Controllers/Base/SpecUiLogoController.php' => 'SpecUiLogoController.php',
+    'resources/views/admin/settings/spec-ui-appearance.blade.php' => 'appearance.blade.php',
+    'resources/views/admin/settings/spec-ui-palette.blade.php' => 'palette.blade.php',
 ];
 
 const OWNER_FILE = '.spec-ui-managed';
@@ -15,6 +25,27 @@ const HOOK_START = '{{-- Spec UI begin --}}';
 const HOOK_END = '{{-- Spec UI end --}}';
 const LINK_START = '<link rel="stylesheet" href="{{ asset(\'themes/spec-ui/';
 const LINK_END = '/spec-ui.css\') }}">';
+const PALETTE_INCLUDE = "@includeIf('admin.settings.spec-ui-palette')";
+const APPEARANCE_GUARD = "@if (request()->routeIs('admin.settings.spec-ui-appearance'))";
+const CONSOLE_GUARD = "@if (auth()->check() && !request()->is('admin', 'admin/*'))";
+const SCRIPT_START = '<script src="{{ asset(\'themes/spec-ui/';
+const SCRIPT_END = '/appearance.js\') }}" defer></script>';
+const CONSOLE_SCRIPT_END = '/console.js\') }}" defer></script>';
+const LOGO_ROUTE = <<<'PHP'
+\Illuminate\Support\Facades\Route::get('/spec-ui/logo', \Pterodactyl\Http\Controllers\Base\SpecUiLogoController::class)
+    ->withoutMiddleware(['web', 'auth.session', \Pterodactyl\Http\Middleware\RequireTwoFactorAuthentication::class])
+    ->name('spec-ui.logo');
+PHP;
+const ADMIN_ROUTES = <<<'PHP'
+\Illuminate\Support\Facades\Route::get('/settings/appearance', [\Pterodactyl\Http\Controllers\Admin\Settings\SpecUiAppearanceController::class, 'index'])
+    ->name('admin.settings.spec-ui-appearance');
+\Illuminate\Support\Facades\Route::patch('/settings/appearance', [\Pterodactyl\Http\Controllers\Admin\Settings\SpecUiAppearanceController::class, 'update']);
+PHP;
+const ADMIN_NAV = <<<'BLADE'
+                    @if (Route::has('admin.settings.spec-ui-appearance'))
+                        <li @if($activeTab === 'appearance')class="active"@endif><a href="{{ route('admin.settings.spec-ui-appearance') }}" @if($activeTab === 'appearance')aria-current="page"@endif>Appearance</a></li>
+                    @endif
+BLADE;
 
 function readFileContents(string $path): string
 {
@@ -93,10 +124,27 @@ function removeReleaseFiles(string $dir): void
 function publishRelease(string $root): string
 {
     $files = [];
-    $hash = hash_init('sha256');
     foreach (THEME_FILES as $name) {
-        $contents = readFileContents(__DIR__ . "/theme/$name");
-        $files[$name] = $contents;
+        $files[$name] = readFileContents(__DIR__ . "/theme/$name");
+    }
+
+    $brandStyle = __DIR__ . '/branding.css';
+    if (file_exists($brandStyle) || is_link($brandStyle)) {
+        $files['spec-ui.css'] .= "\n/* Host branding */\n" . readFileContents($brandStyle) . "\n";
+    }
+
+    $brandMark = __DIR__ . '/brand-mark.png';
+    if (file_exists($brandMark) || is_link($brandMark)) {
+        $mark = readFileContents($brandMark);
+        $image = @getimagesizefromstring($mark);
+        if (($image[2] ?? null) !== IMAGETYPE_PNG) {
+            throw new RuntimeException('brand-mark.png must be a PNG image.');
+        }
+        $files['assets/spec-mark.png'] = $mark;
+    }
+
+    $hash = hash_init('sha256');
+    foreach ($files as $name => $contents) {
         hash_update($hash, $name . "\0" . hash('sha256', $contents));
     }
     $revision = hash_final($hash);
@@ -158,18 +206,32 @@ function publishRelease(string $root): string
 
 function managedHook(string $view): ?array
 {
-    $startCount = substr_count($view, HOOK_START);
-    $endCount = substr_count($view, HOOK_END);
+    // Recognize the CSS-only hook and the earlier local Appearance editor.
+    $script = preg_quote(SCRIPT_START, '~') . '\2';
+    $legacy = $script . preg_quote('/appearance.js\') }}"></script>', '~');
+    $legacyScript = '\1(?:' . preg_quote('@if (auth()->user()?->root_admin === true)', '~') . '\1' . $legacy . '\1@endif'
+        . '|@auth\1' . $legacy . '\1@endauth)';
+    $sharedPalette = '\1' . preg_quote(PALETTE_INCLUDE, '~') . '\1' . preg_quote(APPEARANCE_GUARD, '~')
+        . '\1' . $script . preg_quote(SCRIPT_END, '~') . '\1@endif';
+    $consoleScript = '\1' . preg_quote(CONSOLE_GUARD, '~') . '\1' . $script . preg_quote(CONSOLE_SCRIPT_END, '~') . '\1@endif';
+    $body = preg_quote(LINK_START, '~') . '([0-9a-f]{64})' . preg_quote(LINK_END, '~')
+        . '(?:' . $legacyScript . '|' . $sharedPalette . '(?:' . $consoleScript . ')?)?';
+
+    return managedBlock($view, HOOK_START, HOOK_END, $body, 'layouts/scripts.blade.php');
+}
+
+function managedBlock(string $content, string $start, string $end, string $body, string $name): ?array
+{
+    $startCount = substr_count($content, $start);
+    $endCount = substr_count($content, $end);
     if ($startCount === 0 && $endCount === 0) {
         return null;
     }
 
-    $pattern = '~(\r?\n)' . preg_quote(HOOK_START, '~') . '\1'
-        . preg_quote(LINK_START, '~') . '[0-9a-f]{64}' . preg_quote(LINK_END, '~')
-        . '\1' . preg_quote(HOOK_END, '~') . '\1~';
+    $pattern = '~(\r?\n)' . preg_quote($start, '~') . '\1' . $body . '\1' . preg_quote($end, '~') . '\1~';
 
-    if ($startCount !== 1 || $endCount !== 1 || !preg_match($pattern, $view, $match, PREG_OFFSET_CAPTURE)) {
-        throw new RuntimeException('The Spec UI block in layouts/scripts.blade.php has been edited or duplicated.');
+    if ($startCount !== 1 || $endCount !== 1 || !preg_match($pattern, $content, $match, PREG_OFFSET_CAPTURE)) {
+        throw new RuntimeException("The Spec UI block in $name has been edited or duplicated.");
     }
 
     return [$match[0][1], strlen($match[0][0]), $match[1][0]];
@@ -193,37 +255,98 @@ function removeHook(string $view, ?array $hook): string
     return $before . $after;
 }
 
-function addHook(string $view, ?array $hook, string $revision): string
+function writeBlock(string $content, ?array $block, string $start, string $end, string $body, ?string $anchor = null, string $name = 'layouts/scripts.blade.php'): string
 {
-    [$offset, $length, $newline] = $hook ?? [
-        strlen($view), 0, str_contains($view, "\r\n") ? "\r\n" : "\n",
-    ];
-    $block = implode($newline, ['', HOOK_START, LINK_START . $revision . LINK_END, HOOK_END, '']);
+    $newline = str_contains($content, "\r\n") ? "\r\n" : "\n";
+    if ($block === null) {
+        $offset = strlen($content);
+        if ($anchor !== null) {
+            $needle = $newline . $anchor;
+            if (substr_count($content, $needle) !== 1) {
+                throw new RuntimeException("Could not locate the Spec UI insertion point in $name.");
+            }
+            $offset = strpos($content, $needle);
+        }
+        $block = [$offset, 0, $newline];
+    }
 
-    return substr_replace($view, $block, $offset, $length);
+    [$offset, $length, $newline] = $block;
+    $replacement = implode($newline, ['', $start, str_replace("\n", $newline, $body), $end, '']);
+
+    return substr_replace($content, $replacement, $offset, $length);
 }
 
-function replaceView(string $path, string $expected, string $contents): void
+function updateBlock(string $content, string $start, string $end, string $body, string $name, bool $uninstall, ?string $anchor = null): string
 {
-    $original = @stat($path);
-    $temporary = @tempnam(dirname($path), '.spec-ui-');
+    $block = managedBlock($content, $start, $end, str_replace("\n", '\1', preg_quote($body, '~')), $name);
+
+    return $uninstall ? removeHook($content, $block) : writeBlock($content, $block, $start, $end, $body, $anchor, $name);
+}
+
+function existingFile(string $path): ?string
+{
+    return file_exists($path) || is_link($path) ? readFileContents($path) : null;
+}
+
+function panelFiles(string $panel, bool $uninstall): array
+{
+    $files = [];
+    foreach (PANEL_FILES as $name => $source) {
+        $path = "$panel/$name";
+        if (realpath(dirname($path)) !== dirname($path)) {
+            throw new RuntimeException("Expected a local Panel directory for $name");
+        }
+        $existing = existingFile($path);
+        $marker = str_ends_with($name, '.blade.php') ? '{{-- Spec UI managed file --}}' : "<?php\n/* Spec UI managed file */";
+        if ($existing !== null && !str_starts_with($existing, $marker)) {
+            if ($uninstall) {
+                continue;
+            }
+            throw new RuntimeException("An unmanaged file exists at $path. Move it aside first.");
+        }
+        $files[$path] = [$existing, $uninstall ? null : readFileContents(__DIR__ . "/panel/$source")];
+    }
+
+    return $files;
+}
+
+function replaceFile(string $path, ?string $expected, ?string $contents): void
+{
+    $directory = dirname($path);
+    if (realpath($directory) !== $directory) {
+        throw new RuntimeException("Expected a local Panel directory at $directory");
+    }
+    if (existingFile($path) !== $expected) {
+        throw new RuntimeException("Other edits were made to $path. Review them and rerun the command.");
+    }
+    if ($contents === null) {
+        if (!@unlink($path)) {
+            throw new RuntimeException("Could not remove $path");
+        }
+        return;
+    }
+
+    $original = $expected === null ? null : @stat($path);
+    $temporary = @tempnam($directory, '.spec-ui-');
     if ($temporary === false) {
         throw new RuntimeException("Could not stage a change to $path");
     }
 
     try {
-        if ($original === false || dirname($temporary) !== dirname($path)) {
+        if ($original === false || dirname($temporary) !== $directory) {
             throw new RuntimeException("Could not stage a change beside $path");
         }
 
         writeFileContents($temporary, $contents);
-        if ((fileowner($temporary) !== $original['uid'] && !@chown($temporary, $original['uid']))
-            || (filegroup($temporary) !== $original['gid'] && !@chgrp($temporary, $original['gid']))
-            || !@chmod($temporary, $original['mode'] & 07777)) {
+        if ($original !== null && ((fileowner($temporary) !== $original['uid'] && !@chown($temporary, $original['uid']))
+            || (filegroup($temporary) !== $original['gid'] && !@chgrp($temporary, $original['gid'])))) {
             throw new RuntimeException("Could not preserve the owner and permissions of $path");
         }
+        if (!@chmod($temporary, ($original['mode'] ?? 0644) & 07777)) {
+            throw new RuntimeException("Could not set the permissions of $path");
+        }
 
-        if (readFileContents($path) !== $expected || !@rename($temporary, $path)) {
+        if (existingFile($path) !== $expected || !@rename($temporary, $path)) {
             throw new RuntimeException("Could not replace $path. Check for other edits and rerun the command.");
         }
     } finally {
@@ -233,32 +356,43 @@ function replaceView(string $path, string $expected, string $contents): void
     }
 }
 
-function applyView(string $panel, string $path, string $old, string $new): void
+function clearCache(string $panel, string $command): void
 {
     if (!function_exists('proc_open')) {
-        throw new RuntimeException('The Panel PHP CLI needs proc_open to clear its compiled views.');
+        throw new RuntimeException('The Panel PHP CLI needs proc_open to refresh its caches.');
     }
 
-    if ($old !== $new) {
-        replaceView($path, $old, $new);
+    $environment = getenv();
+    $environment['APP_BASE_PATH'] = $panel;
+    $process = @proc_open(
+        [PHP_BINARY, 'artisan', $command, '--no-interaction', '--no-ansi'],
+        [STDIN, STDOUT, STDERR],
+        $pipes,
+        $panel,
+        $environment,
+    );
+    if (!is_resource($process) || proc_close($process) !== 0) {
+        throw new RuntimeException("Artisan $command failed. Fix the reported error, then rerun Spec UI.");
     }
+}
 
+function applyPanelChanges(string $panel, array $changes, bool $refreshRoutes): void
+{
+    $applied = [];
     try {
-        $environment = getenv();
-        $environment['APP_BASE_PATH'] = $panel;
-        $process = @proc_open(
-            [PHP_BINARY, 'artisan', 'view:clear', '--no-interaction', '--no-ansi'],
-            [STDIN, STDOUT, STDERR],
-            $pipes,
-            $panel,
-            $environment,
-        );
-        if (!is_resource($process) || proc_close($process) !== 0) {
-            throw new RuntimeException('Artisan could not clear the compiled views. Fix the reported error, then rerun Spec UI.');
+        foreach ($changes as $path => [$old, $new]) {
+            if ($old !== $new) {
+                replaceFile($path, $old, $new);
+                $applied[$path] = [$old, $new];
+            }
         }
+        if ($refreshRoutes) {
+            clearCache($panel, 'route:clear');
+        }
+        clearCache($panel, 'view:clear');
     } catch (Throwable $error) {
-        if ($old !== $new) {
-            replaceView($path, $new, $old);
+        foreach (array_reverse($applied, true) as $path => [$old, $new]) {
+            replaceFile($path, $new, $old);
         }
         throw $error;
     }
@@ -301,11 +435,18 @@ try {
     $hook = managedHook($view);
     $root = "$public/themes/spec-ui";
     $ownsAssets = !is_link("$public/themes") && hasMarker($root, OWNER_CONTENT);
-
-    if ($command === 'uninstall' && $hook === null && !$ownsAssets) {
-        echo "There is no script-managed Spec UI installation here.\n";
-        exit(0);
-    }
+    $uninstall = $command === 'uninstall';
+    $routesPath = "$panel/routes/admin.php";
+    $baseRoutesPath = "$panel/routes/base.php";
+    $navPath = "$panel/resources/views/partials/admin/settings/nav.blade.php";
+    $routes = readFileContents($routesPath);
+    $baseRoutes = readFileContents($baseRoutesPath);
+    $nav = readFileContents($navPath);
+    $nextRoutes = updateBlock($routes, '// Spec UI begin', '// Spec UI end', ADMIN_ROUTES, 'routes/admin.php', $uninstall);
+    $nextBaseRoutes = updateBlock($baseRoutes, '// Spec UI begin', '// Spec UI end', LOGO_ROUTE, 'routes/base.php', $uninstall, "Route::get('/{react}',");
+    $nextNav = updateBlock($nav, '                    ' . HOOK_START, '                    ' . HOOK_END,
+        ADMIN_NAV, 'partials/admin/settings/nav.blade.php', $uninstall, '                </ul>');
+    $files = panelFiles($panel, $uninstall);
 
     $withoutHook = removeHook($view, $hook);
     $core = readFileContents("$panel/resources/views/templates/base/core.blade.php");
@@ -317,8 +458,25 @@ try {
         throw new RuntimeException('Expected a configured Panel with its PHP dependencies installed.');
     }
 
-    if ($command === 'uninstall') {
-        applyView($panel, $path, $view, $withoutHook);
+    if ($uninstall) {
+        if ($hook === null && !$ownsAssets && $routes === $nextRoutes && $baseRoutes === $nextBaseRoutes && $nav === $nextNav
+            && !array_filter($files, static fn (array $change): bool => $change[0] !== null)) {
+            echo "There is no script-managed Spec UI installation here.\n";
+            exit(0);
+        }
+
+        applyPanelChanges($panel, [
+            $path => [$view, $withoutHook],
+            $navPath => [$nav, $nextNav],
+            $routesPath => [$routes, $nextRoutes],
+            $baseRoutesPath => [$baseRoutes, $nextBaseRoutes],
+        ], $routes !== $nextRoutes || $baseRoutes !== $nextBaseRoutes);
+
+        foreach (array_reverse($files, true) as $file => [$old, $new]) {
+            if ($old !== $new) {
+                replaceFile($file, $old, $new);
+            }
+        }
 
         if ($ownsAssets) {
             foreach (new DirectoryIterator($root) as $entry) {
@@ -338,7 +496,19 @@ try {
         }
 
         $revision = publishRelease($root);
-        applyView($panel, $path, $view, addHook($view, $hook, $revision));
+        $body = implode("\n", [
+            LINK_START . $revision . LINK_END, PALETTE_INCLUDE, APPEARANCE_GUARD,
+            SCRIPT_START . $revision . SCRIPT_END, '@endif',
+            CONSOLE_GUARD, SCRIPT_START . $revision . CONSOLE_SCRIPT_END, '@endif',
+        ]);
+        $nextView = writeBlock($view, $hook, HOOK_START, HOOK_END, $body);
+        applyPanelChanges($panel, [
+            ...$files,
+            $routesPath => [$routes, $nextRoutes],
+            $baseRoutesPath => [$baseRoutes, $nextBaseRoutes],
+            $navPath => [$nav, $nextNav],
+            $path => [$view, $nextView],
+        ], true);
         echo $command === 'install' ? "Spec UI installed.\n" : "Spec UI updated.\n";
     }
 } catch (Throwable $error) {

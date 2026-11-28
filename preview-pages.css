@@ -37,8 +37,8 @@ body:has(#account:target) a[href="#account"],
 body:has(#api-credentials:target) a[href="#api-credentials"],
 body:has(#ssh-keys:target) a[href="#ssh-keys"],
 body:has(#account-activity:target) a[href="#account-activity"] {
-    --spec-tab-color: var(--spec-text);
-    --spec-tab-border: var(--spec-text);
+    --spec-tab-color: var(--spec-accent);
+    --spec-tab-border: var(--spec-accent);
 }
 
 .preview-toolbar,
@@ -82,9 +82,9 @@ button.preview-button {
 a.preview-button:hover { border-color: var(--spec-muted); }
 a.preview-button.preview-primary,
 button.preview-button.preview-primary {
-    color: var(--spec-page);
-    background: var(--spec-text);
-    border-color: var(--spec-text);
+    color: var(--spec-accent-ink);
+    background: var(--spec-accent);
+    border-color: var(--spec-accent);
 }
 
 .preview-list { display: grid; gap: 0.5rem; }
@@ -157,12 +157,9 @@ textarea.spec-code {
 .preview-activity { border-left: 2px solid var(--spec-border); padding-left: 1rem; }
 .preview-activity p { margin: 0.25rem 0 1.125rem; }
 
-.spec-auth-preview #app { padding: clamp(2rem, 8vw, 6rem) 0 2rem; }
-.spec-auth-preview h1 { font-size: 1.875rem; letter-spacing: -0.035em; margin: 0 0 1rem; }
-.spec-auth-preview .spec-auth-card img { display: block; width: 3rem; margin: 0 auto 1rem; filter: grayscale(1); }
 .spec-auth-preview .preview-auth-links { display: flex; flex-wrap: wrap; gap: 0.75rem; margin-top: 1rem; }
 .spec-auth-preview .preview-auth-links a { color: var(--spec-muted); font-size: 0.8125rem; }
-.spec-auth-preview .preview-auth-links a:hover { color: var(--spec-text); }
+.spec-auth-preview .preview-auth-links a:hover { color: var(--spec-accent); }
 
 .spec-admin-preview .main-header {
     display: flex;
@@ -174,7 +171,7 @@ textarea.spec-code {
     background: var(--spec-surface);
 }
 .spec-admin-preview .main-header .logo { display: flex; align-items: center; gap: 0.625rem; font-weight: 600; }
-.spec-admin-preview .main-header img { width: 1.5rem; filter: grayscale(1); }
+.spec-admin-preview .main-header img { width: 1.5rem; }
 .spec-admin-preview :is(.main-header, .main-sidebar) a { text-decoration: none; }
 .spec-admin-preview .preview-admin-layout { display: grid; grid-template-columns: 12rem minmax(0, 1fr); min-height: calc(100dvh - 4rem); }
 .spec-admin-preview .main-sidebar { padding: 1rem 0.75rem; border-right: 1px solid var(--spec-border); }
